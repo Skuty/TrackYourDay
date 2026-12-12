@@ -3,6 +3,9 @@
 @using TrackYourDay.Core.SystemTrackers
 @using TrackYourDay.Core.ApplicationTrackers.MsTeams
 @using TrackYourDay.Core.ApplicationTrackers.UserTasks
+@using TrackYourDay.Core.ApplicationTrackers.Breaks
+@using TrackYourDay.Core.ApplicationTrackers.Jira
+@using TrackYourDay.Core.ApplicationTrackers.GitLab
 @using TrackYourDay.Core
 @using TrackYourDay.Core.Persistence
 @using TrackYourDay.Core.Persistence.Specifications
@@ -12,11 +15,23 @@
 @inject IServiceProvider serviceProvider
 @inject IHistoricalDataRepository<EndedActivity> activityRepository
 @inject IHistoricalDataRepository<EndedMeeting> meetingRepository
+@inject IHistoricalDataRepository<EndedBreak> breakRepository
+@inject IHistoricalDataRepository<JiraActivity> jiraRepository
+@inject IHistoricalDataRepository<GitLabActivity> gitLabRepository
+@inject ActivityTracker activityTracker
 @inject UserTaskService userTaskService
 @inject IClock clock
 @inject ILlmPromptService llmPromptService
 @inject IJSRuntime jsRuntime
 @inject ISnackbar snackbar
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="DownloadHistory" Disabled="isExporting"
+               StartIcon="@Icons.Material.Filled.Download">
+        @(isExporting ? "Preparing history..." : "Download all history")
+    </MudButton>
+    <MudText Typo="Typo.caption">ZIP includes saved history and a summary; ongoing activities and breaks are excluded. Review sensitive data before sharing.</MudText>
+</MudStack>
 
 <MudTabs Elevation="2" Rounded="true" Centered="false" Class="my-6">
     <MudTabPanel Icon="@Icons.Material.Filled.PieChart" Text="Activity Summary">
@@ -211,6 +226,33 @@
     private bool isGenerating = false;
     private bool isCopying = false;
     private int characterCount = 0;
+    private bool isExporting = false;
+
+    private async Task DownloadHistory()
+    {
+        isExporting = true;
+        try
+        {
+            var activities = await activityRepository.FindAsync(new AllSpecification<EndedActivity>());
+            var breaks = await breakRepository.FindAsync(new AllSpecification<EndedBreak>());
+            var meetings = await meetingRepository.FindAsync(new AllSpecification<EndedMeeting>());
+            var jira = await jiraRepository.FindAsync(new AllSpecification<JiraActivity>());
+            var gitlab = await gitLabRepository.FindAsync(new AllSpecification<GitLabActivity>());
+            var bytes = HistoryExport.Create(activities, breaks, meetings, jira, gitlab,
+                userTaskService.GetAllTasks().ToArray(), activityTracker.GetInstantActivities());
+            await jsRuntime.InvokeVoidAsync("downloadFile", $"trackyourday-history-{clock.Now:yyyy-MM-dd}.zip",
+                Convert.ToBase64String(bytes), "application/zip");
+            snackbar.Add("History export prepared", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            snackbar.Add($"History export failed: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isExporting = false;
+        }
+    }
 
     protected override void OnInitialized()
     {

@@ -1,0 +1,59 @@
+{
+  "schema": "squad-agent-provenance/v1",
+  "schema_version": 1,
+  "revision": 3,
+  "generated_at": "2026-12-12T20:51:24.480Z",
+  "agents": {
+    "lead": {
+      "persistent_name": "Lead",
+      "universe": "descriptive",
+      "created_at": "2026-12-12T21:37:49.094+01:00",
+      "legacy_named": false,
+      "status": "active",
+      "display_name": "Lead",
+      "role": "lead",
+      "updated_at": "2026-12-12T20:51:24.480Z"
+    },
+    "frontend": {
+      "persistent_name": "Frontend",
+      "universe": "descriptive",
+      "created_at": "2026-12-12T21:37:49.094+01:00",
+      "legacy_named": false,
+      "status": "active",
+      "display_name": "Frontend",
+      "role": "frontend",
+      "updated_at": "2026-12-12T20:51:24.480Z"
+    },
+    "backend": {
+      "persistent_name": "Backend",
+      "universe": "descriptive",
+      "created_at": "2026-12-12T21:37:49.094+01:00",
+      "legacy_named": false,
+      "status": "active",
+      "display_name": "Backend",
+      "role": "backend",
+      "updated_at": "2026-12-12T20:51:24.480Z"
+    },
+    "integrations": {
+      "persistent_name": "Integrations",
+      "universe": "descriptive",
+      "created_at": "2026-12-12T21:37:49.094+01:00",
+      "legacy_named": false,
+      "status": "active",
+      "display_name": "Integrations",
+      "role": "integrations",
+      "updated_at": "2026-12-12T20:51:24.480Z"
+    },
+    "tester": {
+      "persistent_name": "Tester",
+      "universe": "descriptive",
+      "created_at": "2026-12-12T21:37:49.094+01:00",
+      "legacy_named": false,
+      "status": "active",
+      "display_name": "Tester",
+      "role": "tester",
+      "updated_at": "2026-12-12T20:51:24.480Z"
+    }
+  },
+  "transaction_id": "a475e6c5-10e5-424f-88ae-69ad774d69ac"
+}
