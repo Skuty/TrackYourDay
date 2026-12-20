@@ -11,6 +11,7 @@
 @using TrackYourDay.Core.Persistence.Specifications
 @using TrackYourDay.Core.LlmPrompts
 @using Microsoft.JSInterop
+@using TrackYourDay.Web.Components
 @inject ActivitiesAnalyser activitiesAnalyser
 @inject IServiceProvider serviceProvider
 @inject IHistoricalDataRepository<EndedActivity> activityRepository
@@ -79,6 +80,10 @@
                 </PagerContent>
             </MudDataGrid>
         </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Icon="@Icons.Material.Filled.Schedule" Text="Activity Timeline">
+        <ActivityTimeline />
     </MudTabPanel>
 
     <MudTabPanel Icon="@Icons.Material.Filled.SmartToy" Text="LLM Analysis">
