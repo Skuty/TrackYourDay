@@ -72,6 +72,24 @@ dotnet test --configuration Release --filter "Category!=Integration"
 dotnet build src/TrackYourDay.MAUI/TrackYourDay.MAUI.csproj --configuration Release --runtime win-x64
 ```
 
+**Run the Windows desktop app from the repository root (PowerShell):**
+
+```powershell
+dotnet build 'src\TrackYourDay.MAUI\TrackYourDay.MAUI.csproj' --configuration Debug --framework net9.0-windows10.0.22000.0 --no-restore -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true
+if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:TEMP ("TrackYourDay-WebView2-" + [guid]::NewGuid().ToString('N'))
+$exe = Join-Path (Get-Location) 'src\TrackYourDay.MAUI\bin\Debug\net9.0-windows10.0.22000.0\win-x64\TrackYourDay.MAUI.exe'
+$app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+Start-Sleep -Seconds 12
+$process = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+if (-not $process -or -not $process.Responding -or $process.MainWindowHandle -eq 0) {
+    throw 'Application did not open a responsive window. Check Windows Application event logs.'
+}
+```
+
+If dependency assets are missing, restore the MAUI project first. `WindowsPackageType=None` is important for copying BlazorWebView assets to the unpackaged output. The isolated WebView2 profile was used in a successful launch; it is not a guaranteed fix for native startup or later crashes. Starting the app runs activity tracking and background jobs.
+
 **Note:** The application is Windows-specific and uses Windows APIs (WindowsIdentity, Windows notifications, etc.). Tests that depend on Windows features will fail on non-Windows platforms.
 
 ## Coding Standards

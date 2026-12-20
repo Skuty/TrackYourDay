@@ -1,0 +1,189 @@
+@using System.Globalization
+
+<section class="timeline-prototype" aria-labelledby="timeline-heading">
+    <div class="timeline-header">
+        <div>
+            <div class="eyebrow">INSIGHTS / DESIGN EXPLORATION</div>
+            <h2 id="timeline-heading">Your day, in perspective</h2>
+            <p>Three ways to explore the same example workday. Choose a view and select an activity for details.</p>
+        </div>
+        <span class="sample-badge">SAMPLE DATA ONLY</span>
+    </div>
+
+    <div class="day-summary">
+        <div>
+            <span class="summary-label">EXAMPLE DAY</span>
+            <strong>8:00 AM – 5:00 PM</strong>
+        </div>
+        <div>
+            <span class="summary-label">ACTIVITIES</span>
+            <strong>@Activities.Length</strong>
+        </div>
+        <div>
+            <span class="summary-label">GROUPS</span>
+            <strong>@Categories.Length</strong>
+        </div>
+        <div class="summary-note">Illustrative activities and groups, not your tracked history.</div>
+    </div>
+
+    <div class="view-selector" role="group" aria-label="Timeline prototype views">
+        <button type="button" class="view-button @(view == TimelineView.Chronological ? "active" : "")"
+                aria-pressed="@(view == TimelineView.Chronological)" @onclick="() => view = TimelineView.Chronological">
+            <span>01</span><strong>Day flow</strong><small>Follow the day in order</small>
+        </button>
+        <button type="button" class="view-button @(view == TimelineView.Lanes ? "active" : "")"
+                aria-pressed="@(view == TimelineView.Lanes)" @onclick="() => view = TimelineView.Lanes">
+            <span>02</span><strong>Group lanes</strong><small>Compare activity types</small>
+        </button>
+        <button type="button" class="view-button @(view == TimelineView.Blocks ? "active" : "")"
+                aria-pressed="@(view == TimelineView.Blocks)" @onclick="() => view = TimelineView.Blocks">
+            <span>03</span><strong>Time blocks</strong><small>See the shape of the day</small>
+        </button>
+    </div>
+
+    <div class="visualization">
+        @if (view == TimelineView.Chronological)
+        {
+            <div class="visualization-heading">
+                <div><h3>Day flow</h3><p>A chronological journal of activities and their groups.</p></div>
+                <span>START → FINISH</span>
+            </div>
+            <div class="flow-list">
+                @foreach (var activity in Activities)
+                {
+                    <button type="button" class="flow-item @(selected == activity ? "selected" : "")"
+                            @onclick="() => selected = activity" aria-pressed="@(selected == activity)">
+                        <span class="flow-time">@FormatTime(activity.Start)<small>@FormatTime(activity.End)</small></span>
+                        <span class="flow-dot @activity.Category.CssClass"></span>
+                        <span class="flow-content">
+                            <strong>@activity.Name</strong>
+                            <small>@activity.Category.Name · @FormatDuration(activity.Duration)</small>
+                        </span>
+                        <span class="flow-arrow" aria-hidden="true">→</span>
+                    </button>
+                }
+            </div>
+        }
+        else if (view == TimelineView.Lanes)
+        {
+            <div class="visualization-heading">
+                <div><h3>Group lanes</h3><p>Activities placed on a shared time axis, grouped by type.</p></div>
+                <span>8 AM – 5 PM</span>
+            </div>
+            <div class="chart-scroll">
+                <div class="lanes-chart">
+                    <div class="axis-row">
+                        <span></span>
+                        <div class="axis-labels">
+                            @for (var hour = 8; hour <= 17; hour++)
+                            {
+                                <span>@hour:00</span>
+                            }
+                        </div>
+                    </div>
+                    @foreach (var category in Categories)
+                    {
+                        <div class="lane-row">
+                            <div class="lane-label"><span class="legend-dot @category.CssClass"></span>@category.Name</div>
+                            <div class="lane-track">
+                                @foreach (var activity in Activities.Where(a => a.Category == category))
+                                {
+                                    <button type="button" class="lane-segment @category.CssClass @(selected == activity ? "selected" : "")"
+                                            style="@SegmentStyle(activity)" @onclick="() => selected = activity"
+                                            aria-label="@ActivityLabel(activity)" aria-pressed="@(selected == activity)"
+                                            title="@ActivityLabel(activity)">@activity.Name</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+            <p class="chart-hint">Select a colored bar to inspect an activity. Scroll horizontally on smaller screens.</p>
+        }
+        else
+        {
+            <div class="visualization-heading">
+                <div><h3>Time blocks</h3><p>A compact, proportional view of the day with group totals.</p></div>
+                <span>9-HOUR WINDOW</span>
+            </div>
+            <div class="chart-scroll">
+                <div class="blocks-chart">
+                    <div class="axis-labels block-axis">
+                        @for (var hour = 8; hour <= 17; hour++)
+                        {
+                            <span>@hour:00</span>
+                        }
+                    </div>
+                    <div class="blocks-track">
+                        @foreach (var activity in Activities)
+                        {
+                            <button type="button" class="block-segment @activity.Category.CssClass @(selected == activity ? "selected" : "")"
+                                    style="@SegmentStyle(activity)" @onclick="() => selected = activity"
+                                    aria-label="@ActivityLabel(activity)" aria-pressed="@(selected == activity)"
+                                    title="@ActivityLabel(activity)"><span>@activity.Name</span></button>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="category-totals">
+                @foreach (var category in Categories)
+                {
+                    <div><span class="legend-dot @category.CssClass"></span><span>@category.Name</span>
+                        <strong>@FormatDuration(TimeSpan.FromMinutes(Activities.Where(a => a.Category == category).Sum(a => a.Duration.TotalMinutes)))</strong></div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="activity-detail" aria-live="polite">
+        <span class="legend-dot @selected.Category.CssClass"></span>
+        <div><span class="summary-label">SELECTED ACTIVITY</span><strong>@selected.Name</strong></div>
+        <div><span class="summary-label">TIME</span><strong>@FormatTime(selected.Start) – @FormatTime(selected.End)</strong></div>
+        <div><span class="summary-label">GROUP / DURATION</span><strong>@selected.Category.Name · @FormatDuration(selected.Duration)</strong></div>
+    </div>
+</section>
+
+@code {
+    private enum TimelineView { Chronological, Lanes, Blocks }
+
+    private sealed record Category(string Name, string CssClass);
+    private sealed record Activity(string Name, TimeOnly Start, TimeOnly End, Category Category)
+    {
+        public TimeSpan Duration => End - Start;
+    }
+
+    private static readonly Category Focus = new("Focus work", "focus");
+    private static readonly Category Meetings = new("Meetings", "meetings");
+    private static readonly Category Communication = new("Communication", "communication");
+    private static readonly Category Breaks = new("Breaks", "breaks");
+    private static readonly Category[] Categories = [Focus, Meetings, Communication, Breaks];
+    private static readonly Activity[] Activities =
+    [
+        new("Plan the day", new(8, 0), new(8, 30), Communication),
+        new("Build activity timeline", new(8, 30), new(10, 0), Focus),
+        new("Team stand-up", new(10, 0), new(10, 30), Meetings),
+        new("Review pull requests", new(10, 30), new(11, 30), Focus),
+        new("Messages and email", new(11, 30), new(12, 0), Communication),
+        new("Lunch break", new(12, 0), new(13, 0), Breaks),
+        new("Project planning", new(13, 0), new(14, 0), Meetings),
+        new("Implement dashboard", new(14, 0), new(15, 30), Focus),
+        new("Coffee break", new(15, 30), new(15, 45), Breaks),
+        new("Write project notes", new(15, 45), new(16, 30), Focus),
+        new("Wrap up and messages", new(16, 30), new(17, 0), Communication)
+    ];
+
+    private TimelineView view = TimelineView.Chronological;
+    private Activity selected = Activities[0];
+
+    private static string FormatTime(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
+    private static string FormatDuration(TimeSpan duration) =>
+        duration.TotalHours >= 1 ? $"{(int)duration.TotalHours}h {duration.Minutes:00}m" : $"{duration.Minutes}m";
+    private static string ActivityLabel(Activity activity) =>
+        $"{activity.Name}, {activity.Category.Name}, {FormatTime(activity.Start)} to {FormatTime(activity.End)}, {FormatDuration(activity.Duration)}";
+    private static string SegmentStyle(Activity activity)
+    {
+        var start = (activity.Start - new TimeOnly(8, 0)).TotalMinutes / 540 * 100;
+        var width = activity.Duration.TotalMinutes / 540 * 100;
+        return FormattableString.Invariant($"left:{start:0.####}%;width:{width:0.####}%;");
+    }
+}

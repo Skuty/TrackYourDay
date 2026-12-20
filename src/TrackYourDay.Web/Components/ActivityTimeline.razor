@@ -1,0 +1,325 @@
+@using System.Globalization
+@using TrackYourDay.Core
+@using TrackYourDay.Core.Insights.Timeline
+@using TrackYourDay.Core.Persistence
+@using TrackYourDay.Core.SystemTrackers
+@using TrackYourDay.Core.ApplicationTrackers.Breaks
+@using TrackYourDay.Core.ApplicationTrackers.MsTeams
+@using TrackYourDay.Core.ApplicationTrackers.UserTasks
+@using TrackYourDay.Core.ApplicationTrackers.GitLab
+@using TrackYourDay.Core.ApplicationTrackers.Jira
+@inject IHistoricalDataRepository<EndedActivity> ActivityRepository
+@inject IHistoricalDataRepository<EndedMeeting> MeetingRepository
+@inject IHistoricalDataRepository<EndedBreak> BreakRepository
+@inject IHistoricalDataRepository<JiraActivity> JiraRepository
+@inject IHistoricalDataRepository<GitLabActivity> GitLabRepository
+@inject UserTaskService Tasks
+@inject ActivityTracker ActivityTracker
+@inject IClock Clock
+
+<section class="timeline" aria-labelledby="timeline-heading">
+    <header>
+        <h2 id="timeline-heading">Activity timeline</h2>
+        <p>Explore completed history on a shared timeline. Overlapping activities remain visible.</p>
+        <p class="note">Ongoing activities are excluded. Historical low-level system events are not retained; current-session raw events are shown when available. GitLab records without a confirmed commit identifier are shown as GitLab events.</p>
+    </header>
+
+    <div class="controls">
+        <label>Date <input aria-label="Timeline date" type="date" value="@date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="ChangeDate" /></label>
+        <label>Group by
+            <select aria-label="Group by" value="@groupingId" @onchange="ChangeGrouping">
+                @foreach (var provider in Providers)
+                {
+                    <option value="@provider.Id">@provider.Name</option>
+                }
+            </select>
+        </label>
+        <label class="search">Search available descriptions and group names
+            <input aria-label="Search activities" type="search" @bind="text" @bind:event="oninput" placeholder="e.g. Jira" />
+        </label>
+        <button type="button" @onclick="LoadAsync" disabled="@loading">Refresh</button>
+        <button type="button" @onclick="ClearFilters">Clear filters</button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(notice))
+    {
+        <p role="status" class="notice">@notice</p>
+    }
+    @if (loading)
+    {
+        <p role="status">Loading timeline...</p>
+    }
+    else if (!string.IsNullOrEmpty(error))
+    {
+        <div role="alert" class="error">@error <button type="button" @onclick="LoadAsync">Retry</button></div>
+    }
+    else
+    {
+        @if (invalidCount > 0)
+        {
+            <p role="alert" class="error">@invalidCount invalid interval(s) omitted. Check the source history.</p>
+        }
+        <div class="filter-bar">
+            <details>
+                <summary>Event types @(ExcludedTypeCount > 0 ? $"({ExcludedTypeCount} hidden)" : "")</summary>
+                @foreach (var type in TypeOptions)
+                {
+                    <label><input type="checkbox" checked="@(!excludedTypes.Contains(type))" @onchange="e => ToggleExcluded(excludedTypes, type, e)" /> @type</label>
+                }
+            </details>
+            <details>
+                <summary>Categories @(ExcludedCategoryCount > 0 ? $"({ExcludedCategoryCount} hidden)" : "")</summary>
+                @foreach (var category in CategoryOptions)
+                {
+                    <label><input type="checkbox" checked="@(!excludedCategories.Contains(category))" @onchange="e => ToggleExcluded(excludedCategories, category, e)" /> @category</label>
+                }
+            </details>
+            <details>
+                <summary>Groups @(ExcludedGroupCount > 0 ? $"({ExcludedGroupCount} hidden)" : "")</summary>
+                @foreach (var group in GroupOptions)
+                {
+                    <label><input type="checkbox" checked="@(!excludedGroups.Contains(group.Id))" @onchange="e => ToggleExcluded(excludedGroups, group.Id, e)" /> @group.Label</label>
+                }
+            </details>
+        </div>
+        @if (occurrences.Count == 0)
+        {
+            <p role="status" class="empty">No completed records for @date.ToString("D").</p>
+        }
+        else if (FilteredLanes.Count == 0)
+        {
+            <p role="status" class="empty">No records match the selected filters.</p>
+        }
+        else
+        {
+            <div class="chart-scroll" tabindex="0" aria-label="Timeline chart, scroll horizontally to see the full day">
+                <div class="chart">
+                    <div class="axis-row">
+                        <strong>Group</strong>
+                        <div class="axis">
+                            @for (var hour = 0; hour <= 24; hour += 2)
+                            {
+                                <span>@hour.ToString("00"):00</span>
+                            }
+                        </div>
+                    </div>
+                    @foreach (var lane in FilteredLanes)
+                    {
+                        <div class="lane">
+                            <div class="lane-label" title="@lane.Group.Label">@lane.Group.Label</div>
+                            <div class="track" style="@TrackHeight(lane)">
+                                @if (lane.Group.Start is not null && lane.Group.End is not null)
+                                {
+                                    <div class="group-interval" style="@GroupStyle(lane.Group)" aria-label="@($"{lane.Group.Label} group interval")"></div>
+                                }
+                                @foreach (var row in lane.Rows)
+                                {
+                                    <button type="button" class="segment @(row.Occurrence.IsPoint ? "point" : "") @(selected?.Id == row.Occurrence.Id ? "selected" : "")"
+                                            style="@SegmentStyle(row)" title="@OccurrenceLabel(row.Occurrence)"
+                                            aria-label="@OccurrenceLabel(row.Occurrence)" aria-pressed="@(selected?.Id == row.Occurrence.Id)"
+                                            @onclick="() => selected = row.Occurrence"><span>@(row.Occurrence.IsPoint ? "◆" : row.Occurrence.Description)</span></button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+            <p class="note">Scroll horizontally to explore the day. Search covers recorded metadata, not content inside apps or meetings.</p>
+        }
+        @if (SelectedIsVisible)
+        {
+            <div class="detail" aria-live="polite">
+                <strong>@selected.Description</strong>
+                <span>@selected.Source · @selected.Type</span>
+                <span>@OccurrenceTime(selected)</span>
+                @if (!selected.IsPoint)
+                {
+                    <span>Recorded duration: @Duration(selected.End!.Value - selected.Start)</span>
+                    @if (selected.Start < DayStart || selected.End > DayEnd)
+                    {
+                        <span>Visible portion: @FormatDate(Max(selected.Start, DayStart)) – @FormatDate(Min(selected.End!.Value, DayEnd))</span>
+                    }
+                }
+                <span>Groups: @string.Join(", ", Memberships(selected))</span>
+                <span>Categories: @(selected.Categories.Count == 0 ? TimelineProjection.Uncategorized : string.Join(", ", selected.Categories))</span>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<ITimelineSource>? Sources { get; set; }
+    [Parameter] public IReadOnlyList<ITimelineGrouping>? GroupingProviders { get; set; }
+
+    private IReadOnlyList<ITimelineSource> sources = [];
+    private IReadOnlyList<ITimelineGrouping> defaultProviders = [];
+    private IReadOnlyList<ITimelineGrouping> Providers => GroupingProviders ?? defaultProviders;
+    private DateOnly date;
+    private string groupingId = "source";
+    private string text = "";
+    private readonly HashSet<string> excludedTypes = new(StringComparer.Ordinal) { "Raw system event" };
+    private readonly HashSet<string> excludedCategories = new(StringComparer.Ordinal);
+    private readonly HashSet<string> excludedGroups = new(StringComparer.Ordinal);
+    private IReadOnlyList<TimelineOccurrence> occurrences = [];
+    private IReadOnlyList<TimelineGroup> allGroups = [];
+    private IReadOnlyList<TimelineLane> FilteredLanes => TimelineProjection.Create(occurrences, allGroups,
+        new TimelineFilter
+        {
+            Text = text,
+            Types = TypeOptions.Where(type => !excludedTypes.Contains(type)).ToHashSet(StringComparer.Ordinal),
+            RestrictTypes = true,
+            Categories = CategoryOptions.Where(category => !excludedCategories.Contains(category)).ToHashSet(StringComparer.Ordinal),
+            RestrictCategories = true,
+            Groups = GroupOptions.Where(group => !excludedGroups.Contains(group.Id)).Select(group => group.Id).ToHashSet(StringComparer.Ordinal),
+            RestrictGroups = true
+        });
+    private bool SelectedIsVisible => selected is not null &&
+        FilteredLanes.Any(lane => lane.Rows.Any(row => row.Occurrence.Id == selected.Id));
+    private TimelineOccurrence? selected;
+    private string? error;
+    private string? notice;
+    private int invalidCount;
+    private bool loading;
+    private int requestVersion;
+    private DateTime DayStart => date.ToDateTime(TimeOnly.MinValue);
+    private DateTime DayEnd => DayStart.AddDays(1);
+    private IEnumerable<string> TypeOptions => occurrences.Select(o => o.Type).Distinct().Order();
+    private IEnumerable<string> CategoryOptions => occurrences.SelectMany(o => o.Categories.Count == 0 ? [TimelineProjection.Uncategorized] : o.Categories).Distinct().Order();
+    private int ExcludedTypeCount => TypeOptions.Count(excludedTypes.Contains);
+    private int ExcludedCategoryCount => CategoryOptions.Count(excludedCategories.Contains);
+    private int ExcludedGroupCount => GroupOptions.Count(group => excludedGroups.Contains(group.Id));
+    private IReadOnlyList<TimelineGroup> GroupOptions
+    {
+        get
+        {
+            var assigned = allGroups.SelectMany(g => g.OccurrenceIds).ToHashSet(StringComparer.Ordinal);
+            var unassigned = occurrences.Where(o => !assigned.Contains(o.Id)).Select(o => o.Id).ToArray();
+            return unassigned.Length == 0 ? allGroups : allGroups.Append(new(TimelineProjection.Ungrouped, "Ungrouped", unassigned)).ToArray();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        date = DateOnly.FromDateTime(Clock.Now);
+        defaultProviders = [new SourceTimelineGrouping(), new NameTimelineGrouping(), new RawTimelineGrouping()];
+        sources = Sources ?? TimelineHistorySource.Create(ActivityRepository, MeetingRepository, BreakRepository,
+            JiraRepository, GitLabRepository, Tasks, ActivityTracker);
+        if (!Providers.Any(p => p.Id == groupingId) && Providers.Count > 0)
+            groupingId = Providers[0].Id;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++requestVersion;
+        var start = DayStart;
+        var end = DayEnd;
+        loading = true;
+        error = null;
+        selected = null;
+        await Task.Yield();
+        var loaded = new List<TimelineOccurrence>();
+        foreach (var source in sources)
+        {
+            try
+            {
+                loaded.AddRange(await source.LoadAsync(start, end, CancellationToken.None));
+            }
+            catch (Exception ex)
+            {
+                if (version == requestVersion)
+                {
+                    error = $"Could not load {source.Name}: {ex.Message}";
+                    occurrences = [];
+                    allGroups = [];
+                    loading = false;
+                }
+                return;
+            }
+            if (version != requestVersion) return;
+        }
+        invalidCount = loaded.Count(o => o.End < o.Start);
+        occurrences = loaded.Where(o => o.End >= o.Start || o.End is null)
+            .Where(o => o.Intersects(start, end))
+            .DistinctBy(o => o.Id, StringComparer.Ordinal).ToArray();
+        UpdateGroups();
+        loading = false;
+    }
+
+    private void UpdateGroups()
+    {
+        try
+        {
+            var provider = Providers.SingleOrDefault(p => p.Id == groupingId)
+                ?? throw new InvalidOperationException("The selected grouping provider is unavailable.");
+            allGroups = provider.Group(occurrences);
+            var valid = GroupOptions.Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+            if (excludedGroups.RemoveWhere(id => !valid.Contains(id)) > 0)
+                notice = "Group filter selections no longer available in this grouping were cleared.";
+            _ = TimelineProjection.Create(occurrences, allGroups, new TimelineFilter());
+            error = null;
+        }
+        catch (Exception ex)
+        {
+            allGroups = [];
+            error = $"Could not apply grouping: {ex.Message}";
+        }
+    }
+
+    private async Task ChangeDate(ChangeEventArgs args)
+    {
+        if (DateOnly.TryParseExact(args.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
+        {
+            date = value;
+            await LoadAsync();
+        }
+    }
+
+    private void ChangeGrouping(ChangeEventArgs args)
+    {
+        groupingId = args.Value?.ToString() ?? "";
+        notice = null;
+        UpdateGroups();
+    }
+    private static void ToggleExcluded(HashSet<string> set, string value, ChangeEventArgs args)
+    {
+        if (args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) set.Remove(value);
+        else set.Add(value);
+    }
+    private void ClearFilters()
+    {
+        text = "";
+        excludedTypes.Clear();
+        excludedCategories.Clear();
+        excludedGroups.Clear();
+        notice = null;
+    }
+    private IEnumerable<string> Memberships(TimelineOccurrence occurrence)
+    {
+        var memberships = GroupOptions.Where(g => g.OccurrenceIds.Contains(occurrence.Id)).Select(g => g.Label).ToArray();
+        return memberships.Length == 0 ? ["Ungrouped"] : memberships;
+    }
+    private string SegmentStyle(TimelineRow row)
+    {
+        var start = Max(row.Occurrence.Start, DayStart);
+        var end = row.Occurrence.IsPoint ? start : Min(row.Occurrence.End!.Value, DayEnd);
+        var left = (start - DayStart).TotalMinutes / (DayEnd - DayStart).TotalMinutes * 100;
+        var width = (end - start).TotalMinutes / (DayEnd - DayStart).TotalMinutes * 100;
+        return FormattableString.Invariant($"left:{left:0.####}%;width:{width:0.####}%;top:{row.Track * 38 + 4}px");
+    }
+    private string GroupStyle(TimelineGroup group)
+    {
+        var start = Max(group.Start!.Value, DayStart);
+        var end = Min(group.End!.Value, DayEnd);
+        var left = (start - DayStart).TotalMinutes / (DayEnd - DayStart).TotalMinutes * 100;
+        var width = Math.Max(0, (end - start).TotalMinutes / (DayEnd - DayStart).TotalMinutes * 100);
+        return FormattableString.Invariant($"left:{left:0.####}%;width:{width:0.####}%;");
+    }
+    private static string TrackHeight(TimelineLane lane) => $"height:{Math.Max(1, lane.Rows.Count > 0 ? lane.Rows.Max(r => r.Track) + 1 : 1) * 38 + 8}px";
+    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
+    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
+    private static string FormatDate(DateTime value) => value.ToString("g", CultureInfo.CurrentCulture);
+    private static string OccurrenceTime(TimelineOccurrence o) => o.IsPoint ? FormatDate(o.Start) : $"{FormatDate(o.Start)} – {FormatDate(o.End!.Value)}";
+    private static string OccurrenceLabel(TimelineOccurrence o) => $"{o.Description}, {o.Source}, {o.Type}, {OccurrenceTime(o)}";
+    private static string Duration(TimeSpan value) => $"{(int)value.TotalHours}h {value.Minutes}m {value.Seconds}s";
+}

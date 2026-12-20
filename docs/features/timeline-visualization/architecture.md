@@ -1,5 +1,32 @@
 # Timeline Visualization Architecture
 
+## Current implementation
+
+The real-data Group lanes UI is `ActivityTimeline.razor`. Its source-independent
+contracts live in `TrackYourDay.Core.Insights.Timeline`: `ITimelineSource`
+loads occurrences; `ITimelineGrouping` produces group memberships; and
+`TimelineProjection` applies event, category, text, and group filters while
+assigning overlapping intervals to separate sub-rows. The initial local source
+adapts activities, meetings, tasks, breaks, Jira, GitLab, and available
+current-session raw system events. GitLab commit points are distinguished by
+their existing `gitlab-commit-` upstream IDs.
+
+Interval repository queries use `TimelineIntervalSpecification<T>` to load
+records intersecting the selected local day. Point records use the existing
+`DateRangeSpecification<T>`. The renderer preserves source-qualified
+identities and can accept replacement source and grouping providers. Existing
+mockup notes and sample code later in this document predate this implementation
+and are historical design exploration, not current architecture.
+
+## Historical mock-data prototype (superseded)
+
+The first prototype offered three selectable views of a hard-coded illustrative
+08:00–17:00 day. It did not use tracked history and has been superseded by the
+real-data Group lanes implementation described above.
+
+Its remaining design alternatives are retained below as historical context,
+not as requirements or implementation guidance.
+
 ## Overview
 
 A timeline visualization that renders a day's activities as colored periods on a time axis, supporting hierarchical grouping (Teams meetings → activity names → custom groupings). Reuses existing `GroupedActivity` domain model and pluggable `ISummaryStrategy` pattern—**no new domain abstractions needed**. UI-only concern handled by Blazor components.
