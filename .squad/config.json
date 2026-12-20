@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "stateBackend": "local",
+  "defaultModel": "auto",
+  "modelProfile": "economy",
+  "defaultReasoningEffort": "high"
+}

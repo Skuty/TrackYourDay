@@ -1,0 +1,14 @@
+{
+  "universe_usage_history": [
+    {"universe":"descriptive","assignment_id":"initial-descriptive-team","used_at":"2026-12-12T21:37:49.094+01:00"}
+  ],
+  "assignment_cast_snapshots": {
+    "initial-descriptive-team": {
+      "universe":"descriptive",
+      "agents":{"lead":"Lead","frontend":"Frontend","backend":"Backend","integrations":"Integrations","tester":"Tester"},
+      "created_at":"2026-12-12T21:37:49.094+01:00"
+    }
+  },
+  "transaction_id": "squad-init-20261212-213749",
+  "registry_revision": 1
+}
