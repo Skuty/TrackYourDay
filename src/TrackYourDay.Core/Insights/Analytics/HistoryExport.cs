@@ -142,7 +142,25 @@ public static class HistoryExport
         foreach (var row in rows) WriteRow(row);
 
         void WriteRow(IEnumerable<string> cells) =>
-            writer.WriteLine(string.Join(",", cells.Select(cell => $"\"{cell.Replace("\"", "\"\"")}\"")));
+            writer.WriteLine(string.Join(",", cells.Select(cell => $"\"{NeutralizeFormula(cell).Replace("\"", "\"\"")}\"")));
+    }
+
+    private static string NeutralizeFormula(string cell)
+    {
+        foreach (var character in cell)
+        {
+            if (character is '\t' or '\r' or '\n')
+                return "'" + cell;
+            if (char.IsWhiteSpace(character) || char.IsControl(character) ||
+                char.GetUnicodeCategory(character) == UnicodeCategory.Format)
+                continue;
+
+            return character is '=' or '+' or '-' or '@' or '＝' or '＋' or '－' or '＠'
+                ? "'" + cell
+                : cell;
+        }
+
+        return cell;
     }
 
     private sealed class Day

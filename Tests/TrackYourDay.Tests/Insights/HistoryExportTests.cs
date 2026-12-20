@@ -64,6 +64,61 @@ public class HistoryExportTests
         Read(zip, "summary.txt").Should().Contain("Totals - recorded activity: 00:00:00; breaks: 00:00:00; estimated working time: 00:00:00");
     }
 
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("+1", "'+1")]
+    [InlineData("-1", "'-1")]
+    [InlineData("@SUM(1)", "'@SUM(1)")]
+    [InlineData("  =1+1", "'  =1+1")]
+    [InlineData("\u00a0\u0001\u200b+1", "'\u00a0\u0001\u200b+1")]
+    [InlineData("\ttext", "'\ttext")]
+    [InlineData(" \rtext", "' \rtext")]
+    [InlineData("\n=1", "'\n=1")]
+    [InlineData("＝1", "'＝1")]
+    [InlineData("＋1", "'＋1")]
+    [InlineData("－1", "'－1")]
+    [InlineData("＠SUM(1)", "'＠SUM(1)")]
+    [InlineData(" =\"a,b\"", "' =\"a,b\"")]
+    [InlineData("Normal + text", "Normal + text")]
+    [InlineData("  normal", "  normal")]
+    [InlineData("  ", "  ")]
+    [InlineData("", "")]
+    public void GivenUserControlledText_WhenExporting_ThenCsvNeutralizesFormulasAndPreservesBenignText(string value, string expected)
+    {
+        var now = new DateTime(2026, 2, 1, 9, 0, 0);
+        var jira = new JiraActivity { UpstreamId = value, OccurrenceDate = now, Description = value };
+        var gitlab = new GitLabActivity { UpstreamId = value, OccurrenceDate = now, Description = value };
+        using var zip = Open(HistoryExport.Create([], [], [], [jira], [gitlab], [], []));
+        var escaped = expected.Replace("\"", "\"\"");
+        var expectedCells = $"\"{escaped}\",\"2026-02-01T09:00:00.0000000\",\"{escaped}\"";
+
+        Read(zip, "jira.csv").Should().Contain(expectedCells);
+        Read(zip, "gitlab.csv").Should().Contain(expectedCells);
+    }
+
+    [Fact]
+    public void GivenFormulaTextInOtherRecords_WhenExporting_ThenCsvNeutralizesEachDescription()
+    {
+        var now = new DateTime(2026, 2, 1, 9, 0, 0);
+        var state = new TestState("=window title");
+        var activity = new EndedActivity(now, now.AddMinutes(1), state);
+        var instant = new InstantActivity(Guid.NewGuid(), now, state);
+        var item = new EndedBreak(Guid.NewGuid(), now, now.AddMinutes(1), "+break");
+        var meeting = new EndedMeeting(Guid.NewGuid(), now, now.AddMinutes(1), "-title");
+        meeting.SetCustomDescription("@description");
+        var task = UserTask.Start(now, "  =task");
+
+        using var zip = Open(HistoryExport.Create([activity], [item], [meeting], [], [], [task], [instant]));
+
+        Read(zip, "activities.csv").Should().Contain("\"'=window title\"");
+        Read(zip, "instant-activities.csv").Should().Contain("\"'=window title\"");
+        Read(zip, "breaks.csv").Should().Contain("\"'+break\"");
+        Read(zip, "meetings.csv").Should().Contain("\"'-title\",\"'@description\"");
+        Read(zip, "tasks.csv").Should().Contain("\"'  =task\"");
+    }
+
+    private sealed record TestState(string Description) : SystemState(Description);
+
     private static ZipArchive Open(byte[] data) => new(new MemoryStream(data), ZipArchiveMode.Read);
 
     private static string Read(ZipArchive zip, string name)
